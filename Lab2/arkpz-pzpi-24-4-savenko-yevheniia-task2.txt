@@ -1,0 +1,684 @@
+Міністерство освіти і науки України 
+Харківський національний університет радіоелектроніки  
+Кафедра програмної інженерії 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+Лабораторна робота №2
+з дисципліни: “Аналіз та рефакторинг коду” 
+
+
+ 
+ 
+ 
+ 
+Виконала: ст. гр. ПЗПІ-24-4
+Савенко Євгенія
+Перевірив: асистент кафедри ПІ 
+Дашенков Дмитро Сергійович
+
+
+
+
+
+
+
+
+
+
+Харків 2026
+ЛАБОРАТОРНА РОБОТА №2
+РОЗРОБКА БАЗИ ДАНИХ ДЛЯ СЕРВЕРНОЇ ЧАСТИНИ ПРОГРАМНОЇ СИСТЕМИ ТА ПРИКЛАДНОГО ПРОГРАМНОГО ІНТЕРФЕЙСУ (API)
+1 Мета роботи
+Метою лабораторної роботи є проєктування архітектури серверної частини програмної системи роботизованої перевірки складу комплекту перед пакуванням замовлення (SmartPackCheck), розробка UML-діаграми прецедентів, проєктування концептуальної ER-моделі та фізичної моделі бази даних у середовищі Microsoft SQL Server 2022, реалізація прикладного програмного інтерфейсу (REST API) мовою C# на платформі ASP.NET Core та налаштування взаємодії серверної частини з базою даних засобами об’єктно-реляційного відображення.
+2 Хід роботи
+	2.1 Опис інженерних рішень 
+	Серверну частину програмної системи SmartPackCheck реалізовано мовою програмування C# із використанням фреймворку ASP.NET Core Web API у середовищі Microsoft Visual Studio 2022 та реляційної системи керування базами даних Microsoft SQL Server 2022 (адміністрування та проєктування схеми виконуються у SQL Server Management Studio 2022). Такий стек обрано з огляду на сувору типізацію, стабільність, зручну інтеграцію з реляційними базами даних та автоматичну генерацію інтерактивної документації OpenAPI (Swagger) для тестування точок входу 
+Взаємодія між компонентами програмної системи побудована за клієнт-серверною архітектурою з використанням протоколів HTTP/HTTPS та формату обміну даними JSON:
+IoT / SmartDevice клієнт зчитує штрих-код замовлення та показники маси зібраного комплекту з датчика ваги, виконує попередню локальну обробку даних і надсилає запити на перевірку комплектності та отримання налаштувань до серверної частини через REST API.
+Клієнтські застосунки взаємодіють із сервером через REST API для керування каталогом товарів, замовленнями, налаштуваннями локалізації та одиниць вимірювання, перегляду журналу перевірок і виконання адміністративних операцій.
+Серверна частина відповідає за запити від клієнтів і станцій пакування, перевіряє права доступу, виконує розрахунки очікуваної маси комплекту та допустимого відхилення, формує результат перевірки та зберігає дані в базі даних Microsoft SQL Server 2022.
+Внутрішню структуру серверної частини організовано за багатошаровим підходом:
+Шар контролерів приймає HTTP-запити, виконує валідацію вхідних даних і параметрів запиту, викликає відповідні сервіси та формує структуровані відповіді у форматі JSON із коректними кодами стану HTTP.
+Шар бізнес-логіки та сервісів реалізує перевірку комплектності замовлень за масою та складом позицій, обчислення допустимої похибки, конвертацію одиниць вимірювання маси (метрична та американська/англійська системи мір), форматування дати й часу та логіку адміністрування.
+Шар доступу до даних реалізовано засобами Entity Framework Core, що забезпечує відображення сутностей C# на таблиці реляційної бази даних SmartPackCheckDB, виконання вибірок, оновлень та транзакційних операцій без написання громіздких ручних SQL-запитів у коді контролерів.
+	
+
+2.2 UML-діаграма прецедентів 
+	Для формалізації функціональних вимог до серверної частини системи SmartPackCheck розроблено UML-діаграму прецедентів (Use Case Diagram). Вона визначає основних акторів, які взаємодіють із сервером через REST API та перелік сценаріїв їхньої роботи (діаграму наведено на рис. 2.1).
+
+Рисунок 2.1 - UML-діаграма прецедентів серверної частини системи SmartPackCheck
+	2.3 Опис бази даних 
+Для зберігання даних системи SmartPackCheck у середовищі Microsoft SQL Server 2022 розроблено реляційну базу даних SmartPackCheckDB. Схему нормалізовано до третьої нормальної форми (3НФ), а цілісність даних забезпечено первинними та зовнішніми ключами, обмеженнями унікальності (UNIQUE) і перевірками коректності значень (CHECK). 
+База даних складається з п’яти взаємопов’язаних таблиць:
+dbo.Users - зберігає облікові записи користувачів системи та їхні індивідуальні налаштування. Містить первинний ключ Id, унікальний логін Username, геш пароля PasswordHash, повне ім’я FullName, роль у системі Role (Admin, Manager, Operator), мову інтерфейсу Language (uk, en), систему одиниць вимірювання ваги UnitSystem (metric, imperial), часовий пояс TimeZone, ознаку активності облікового запису IsActive та дату створення запису в UTC CreatedAtUtc.
+dbo.Products - довідник товарів, які комплектуються у замовлення. Містить первинний ключ Id, унікальний штрих-код Barcode, найменування позиції Name, еталонну масу одиниці товару в грамах ReferenceWeightGrams та допустиме відхилення маси ToleranceGrams.
+dbo.Orders - містить інформацію про замовлення, що надходять на перевірку та пакування. Включає первинний ключ Id, унікальний номер/штрих-код замовлення OrderCode, масу пакувальної тари в грамах TareWeightGrams, поточний статус замовлення Status (Pending, Verified, Failed) та дату створення в UTC CreatedAtUtc.
+dbo.OrderItems - таблиця зв’язку («багато-до-багатьох», розкладена на два зв’язки «один-до-багатьох») між замовленнями (dbo.Orders) та товарами (dbo.Products). Визначає, які саме товари та в якій кількості (Quantity) мають входити до складу конкретного замовлення (OrderId, ProductId).
+dbo.WeightChecks - журнал результатів контрольного зважування та перевірки комплектності на робочих станціях пакування. Зберігає первинний ключ Id, посилання на замовлення OrderId, код станції StationCode, розраховану очікувану масу комплекту ExpectedWeightGrams, фактично виміряну масу ActualWeightGrams, допустиме відхилення AllowedToleranceGrams, логічний результат перевірки IsSuccess, пояснювальне повідомлення Message та час проведення перевірки в UTC CheckedAtUtc.
+2.4 ER-діаграма 
+Концептуальна модель даних відображає основні сутності предметної області програмної системи SmartPackCheck та зв’язки між ними:
+Сутність Users (користувачі системи) має зв’язок «один-до-багатьох» (1:N) із сутністю WeightChecks (журнал контрольних перевірок), оскільки один оператор може виконати багато перевірок комплектності замовлень.
+
+Рисунок 2.2 - ER-діаграма бази даних SmartPackCheckDB 
+Сутність Orders (замовлення) має зв’язок «один-до-багатьох» (1:N) із сутністю OrderItems (позиції замовлення), оскільки одне замовлення складається з однієї або кількох товарних позицій.
+Сутність Products (товари) має зв’язок «один-до-багатьох» (1:N) із сутністю OrderItems, оскільки один і той самий товар може входити до складу різних замовлень. Разом сутності Orders, OrderItems та Products реалізують відношення «багато-до-багатьох» (M:N) між замовленнями та товарами.
+Сутність Orders має зв’язок «один-до-багатьох» (1:N) із сутністю WeightChecks, що дозволяє зберігати історію всіх спроб контрольного зважування для кожного замовлення (включно з повторними перевірками після усунення помилки комплектації).
+2.5 Фізична модель бази даних 
+Програмний код додано в додаток А.
+
+Рисунок 2.3 - Діаграма структури бази даних SmartPackCheckDB
+	2.6 Специфікація REST API та приклади коду 
+	Прикладний програмний інтерфейс серверної частини програмної системи SmartPackCheck реалізовано в архітектурі REST API з базовим префіксом /api/v1 та форматом обміну повідомленнями JSON. Усі точки входу підтримують кодування UTF-8, повертають стандартні коди стану HTTP та задокументовані в інтерактивній специфікації OpenAPI (Swagger).
+	
+
+Таблиця 2.1 - точки входу REST API 
+Метод
+Маршрут (/api/v1/...) 
+Призначення 
+Вхідні дані 
+Коди відповіді 
+POST 
+/api/v1/checks/verify 
+Перевірка фактичної маси замовлення на станції пакування з урахуванням тари, маси товарів та допустимих відхилень; оновлення статусу замовлення (Verified / Failed) і збереження запису перевірки у WeightChecks 
+JSON у тілі запиту (VerifyWeightRequest): orderCode (string), stationCode (string), operatorId (int), actualWeightGrams (double) 
+200 OK (збережений об'єкт WeightCheck), 400 Bad Request (від'ємна маса або неактивний/неіснуючий оператор), 404 Not Found (замовлення з указаним orderCode не знайдено), 500 Internal Server Error (помилка підключення до БД або сервера) 
+GET 
+/api/v1/checks 
+Отримання списку виконаних перевірок маси з БД (відсортованих за датою перевірки від новіших до старіших) із можливістю фільтрації за кодом замовлення 
+Query-параметр (необов'язковий): orderCode (string) 
+200 OK (масив об'єктів WeightCheck із пов'язаним Order), 500 Internal Server Error (помилка підключення до БД або сервера) 
+
+
+Нижче наведено приклад коду контролера перевірки комплектності (Controllers/ChecksController.cs) на C# (ASP.NET Core Web API), який приймає запит від станції пакування / клієнта, обчислює очікувану масу комплекту з урахуванням тари, кількості товарів та похибки, оновлює статус замовлення і зберігає результат перевірки в базі даних: 
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace SmartPackCheck.Server
+{
+    [ApiController]
+    [Route("api/v1/checks")]
+    public class ChecksController : ControllerBase
+    {
+        private readonly AppDbContext _context;
+
+        public ChecksController(AppDbContext context)
+        {
+            _context = context;
+        }
+
+        public record VerifyWeightRequest(
+            string OrderCode,
+            string StationCode,
+            int OperatorId,
+            double ActualWeightGrams
+        );
+
+        [HttpGet]
+        public async Task<ActionResult<IEnumerable<WeightCheck>>> GetChecks([FromQuery] string? orderCode = null)
+        {
+            var query = _context.WeightChecks
+                .Include(wc => wc.Order)
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(orderCode))
+            {
+                query = query.Where(wc => wc.Order != null && wc.Order.OrderCode == orderCode);
+            }
+
+            var results = await query
+                .OrderByDescending(wc => wc.CheckedAtUtc)
+                .ToListAsync();
+
+            return Ok(results);
+        }
+
+        [HttpPost("verify")]
+        public async Task<ActionResult<WeightCheck>> VerifyOrderWeight([FromBody] VerifyWeightRequest request)
+        {
+            if (request.ActualWeightGrams < 0)
+            {
+                return BadRequest("Фактична маса не може бути від'ємною.");
+            }
+
+            var order = await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(i => i.Product)
+                .FirstOrDefaultAsync(o => o.OrderCode == request.OrderCode);
+
+            if (order == null)
+            {
+                return NotFound($"Замовлення з кодом '{request.OrderCode}' не знайдено.");
+            }
+
+            var operatorExists = await _context.Users.AnyAsync(u => u.Id == request.OperatorId && u.IsActive);
+            if (!operatorExists)
+            {
+                return BadRequest("Вказаний оператор не знайдений або неактивний.");
+            }
+
+            double expectedWeight = order.TareWeightGrams;
+            double allowedTolerance = 2.0;
+
+            foreach (var item in order.Items)
+            {
+                if (item.Product != null)
+                {
+                    expectedWeight += item.Product.ReferenceWeightGrams * item.Quantity;
+                    allowedTolerance += item.Product.ToleranceGrams * item.Quantity;
+                }
+            }
+
+            double difference = Math.Abs(request.ActualWeightGrams - expectedWeight);
+            bool isSuccess = difference <= allowedTolerance;
+
+            order.Status = isSuccess ? "Verified" : "Failed";
+
+            var weightCheck = new WeightCheck
+            {
+                OrderId = order.Id,
+                OperatorId = request.OperatorId,
+                StationCode = string.IsNullOrWhiteSpace(request.StationCode) ? "STATION-01" : request.StationCode,
+                ExpectedWeightGrams = Math.Round(expectedWeight, 2),
+                ActualWeightGrams = Math.Round(request.ActualWeightGrams, 2),
+                AllowedToleranceGrams = Math.Round(allowedTolerance, 2),
+                IsSuccess = isSuccess,
+                Message = isSuccess
+                    ? "Комплект відповідає замовленню за масою."
+                    : $"Невідповідність маси: різниця становить {Math.Round(difference, 2)} г (допустимо {Math.Round(allowedTolerance, 2)} г).",
+                CheckedAtUtc = DateTime.UtcNow
+            };
+
+            _context.WeightChecks.Add(weightCheck);
+            await _context.SaveChangesAsync();
+
+            return Ok(weightCheck);
+        }
+    }
+}
+
+	2.7 Зв’язок сервера з базою даних та приклади коду репозиторіїв 
+	Взаємодія серверної частини програмної системи SmartPackCheck із реляційною базою даних SmartPackCheckDB у середовищі Microsoft SQL Server 2022 реалізована засобами об’єктно-реляційного відображення Entity Framework Core. Рядок підключення до бази даних зберігається у файлі конфігурації appsettings.json, а контекст AppDbContext реєструється в контейнері залежностей у Program.cs із використанням провайдера Microsoft.EntityFrameworkCore.SqlServer 
+Для відокремлення логіки доступу до даних від контролерів та спрощення подальшого рефакторингу й тестування застосовано шаблон проєктування Repository. Клас репозиторію інкапсулює запити вибірки, фільтрації, створення та оновлення записів через AppDbContext та асинхронні методи Entity Framework Core (ToListAsync, FirstOrDefaultAsync, SaveChangesAsync), що запобігає SQL-ін’єкціям та забезпечує коректну роботу з пов’язаними сутностями (Include, ThenInclude). 
+Приклад коду репозиторію замовлень та перевірок наведено нижче.
+using Microsoft.EntityFrameworkCore;
+
+namespace SmartPackCheck.Server
+{
+    public interface IWeightCheckRepository
+    {
+        Task<Order?> GetOrderWithItemsAsync(string orderCode);
+        Task<bool> IsOperatorActiveAsync(int operatorId);
+        Task<WeightCheck> SaveWeightCheckAsync(Order order, WeightCheck weightCheck);
+        Task<List<WeightCheck>> GetChecksAsync(string? orderCode = null);
+    }
+
+    public class WeightCheckRepository : IWeightCheckRepository
+    {
+        private readonly AppDbContext _context;
+
+        public WeightCheckRepository(AppDbContext context)
+        {
+            _context = context;
+        }
+
+        public async Task<Order?> GetOrderWithItemsAsync(string orderCode)
+        {
+            return await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(i => i.Product)
+                .FirstOrDefaultAsync(o => o.OrderCode == orderCode);
+        }
+
+        public async Task<bool> IsOperatorActiveAsync(int operatorId)
+        {
+            return await _context.Users
+                .AnyAsync(u => u.Id == operatorId && u.IsActive);
+        }
+
+        public async Task<WeightCheck> SaveWeightCheckAsync(Order order, WeightCheck weightCheck)
+        {
+            _context.WeightChecks.Add(weightCheck);
+            await _context.SaveChangesAsync();
+            return weightCheck;
+        }
+
+        public async Task<List<WeightCheck>> GetChecksAsync(string? orderCode = null)
+        {
+            var query = _context.WeightChecks
+                .Include(wc => wc.Order)
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(orderCode))
+            {
+                query = query.Where(wc => wc.Order != null && wc.Order.OrderCode == orderCode);
+            }
+
+            return await query
+                .OrderByDescending(wc => wc.CheckedAtUtc)
+                .ToListAsync();
+        }
+    }
+}
+
+3 Висновок
+У ході виконання лабораторної роботи спроєктовано та реалізовано серверну частину програмної системи SmartPackCheck («Програмна система для роботизованої перевірки складу комплекту перед пакуванням замовлення») мовою програмування C# на платформі ASP.NET Core Web API. Розроблено UML-діаграму прецедентів для серверної частини, побудовано концептуальну ER-модель та фізичну структуру бази даних SmartPackCheckDB у середовищі Microsoft SQL Server 2022, описано специфікацію REST API та реалізовано взаємодію сервера з базою даних засобами Entity Framework Core та шаблону репозиторію. 
+
+ДОДАТОК А. Створення бази даних SmartPackCheckDB
+IF DB_ID(N'SmartPackCheckDB') IS NULL
+BEGIN
+    CREATE DATABASE SmartPackCheckDB;
+END
+GO
+
+USE SmartPackCheckDB;
+GO
+
+-- 2. Таблиця користувачів та налаштувань локалізації/одиниць вимірювання
+CREATE TABLE dbo.Users (
+    Id INT IDENTITY(1,1) CONSTRAINT PK_Users PRIMARY KEY,
+    Username NVARCHAR(100) NOT NULL CONSTRAINT UQ_Users_Username UNIQUE,
+    PasswordHash NVARCHAR(256) NOT NULL,
+    FullName NVARCHAR(150) NOT NULL,
+    Role NVARCHAR(20) NOT NULL CONSTRAINT DF_Users_Role DEFAULT N'Operator',
+    Language NVARCHAR(5) NOT NULL CONSTRAINT DF_Users_Language DEFAULT N'uk',
+    UnitSystem NVARCHAR(15) NOT NULL CONSTRAINT DF_Users_UnitSystem DEFAULT N'metric',
+    TimeZone NVARCHAR(64) NOT NULL CONSTRAINT DF_Users_TimeZone DEFAULT N'Europe/Kyiv',
+    IsActive BIT NOT NULL CONSTRAINT DF_Users_IsActive DEFAULT 1,
+    CreatedAtUtc DATETIME2(0) NOT NULL CONSTRAINT DF_Users_CreatedAtUtc DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT CK_Users_Role CHECK (Role IN (N'Admin', N'Manager', N'Operator')),
+    CONSTRAINT CK_Users_Language CHECK (Language IN (N'uk', N'en')),
+    CONSTRAINT CK_Users_UnitSystem CHECK (UnitSystem IN (N'metric', N'imperial'))
+);
+GO
+
+-- 3. Таблиця довідника товарів
+CREATE TABLE dbo.Products (
+    Id INT IDENTITY(1,1) CONSTRAINT PK_Products PRIMARY KEY,
+    Barcode NVARCHAR(50) NOT NULL CONSTRAINT UQ_Products_Barcode UNIQUE,
+    Name NVARCHAR(150) NOT NULL,
+    ReferenceWeightGrams FLOAT NOT NULL,
+    ToleranceGrams FLOAT NOT NULL CONSTRAINT DF_Products_ToleranceGrams DEFAULT 2.0,
+    CONSTRAINT CK_Products_ReferenceWeight CHECK (ReferenceWeightGrams >= 0),
+    CONSTRAINT CK_Products_Tolerance CHECK (ToleranceGrams >= 0)
+);
+GO
+
+-- 4. Таблиця замовлень
+CREATE TABLE dbo.Orders (
+    Id INT IDENTITY(1,1) CONSTRAINT PK_Orders PRIMARY KEY,
+    OrderCode NVARCHAR(50) NOT NULL CONSTRAINT UQ_Orders_OrderCode UNIQUE,
+    TareWeightGrams FLOAT NOT NULL CONSTRAINT DF_Orders_TareWeightGrams DEFAULT 50.0,
+    Status NVARCHAR(30) NOT NULL CONSTRAINT DF_Orders_Status DEFAULT N'Pending',
+    CreatedAtUtc DATETIME2(0) NOT NULL CONSTRAINT DF_Orders_CreatedAtUtc DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT CK_Orders_TareWeight CHECK (TareWeightGrams >= 0),
+    CONSTRAINT CK_Orders_Status CHECK (Status IN (N'Pending', N'Verified', N'Failed'))
+);
+GO
+
+-- 5. Таблиця складу замовлення (зв'язок Orders та Products)
+CREATE TABLE dbo.OrderItems (
+    Id INT IDENTITY(1,1) CONSTRAINT PK_OrderItems PRIMARY KEY,
+    OrderId INT NOT NULL,
+    ProductId INT NOT NULL,
+    Quantity INT NOT NULL,
+    CONSTRAINT FK_OrderItems_Orders FOREIGN KEY (OrderId)
+        REFERENCES dbo.Orders (Id) ON DELETE CASCADE,
+    CONSTRAINT FK_OrderItems_Products FOREIGN KEY (ProductId)
+        REFERENCES dbo.Products (Id) ON DELETE NO ACTION,
+    CONSTRAINT CK_OrderItems_Quantity CHECK (Quantity > 0)
+);
+GO
+
+-- 6. Таблиця журналу контрольних зважувань та перевірок
+CREATE TABLE dbo.WeightChecks (
+    Id INT IDENTITY(1,1) CONSTRAINT PK_WeightChecks PRIMARY KEY,
+    OrderId INT NOT NULL,
+    StationCode NVARCHAR(50) NOT NULL CONSTRAINT DF_WeightChecks_StationCode DEFAULT N'STATION-01',
+    ExpectedWeightGrams FLOAT NOT NULL,
+    ActualWeightGrams FLOAT NOT NULL,
+    AllowedToleranceGrams FLOAT NOT NULL,
+    IsSuccess BIT NOT NULL,
+    Message NVARCHAR(250) NOT NULL,
+    CheckedAtUtc DATETIME2(0) NOT NULL CONSTRAINT DF_WeightChecks_CheckedAtUtc DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT FK_WeightChecks_Orders FOREIGN KEY (OrderId)
+        REFERENCES dbo.Orders (Id) ON DELETE CASCADE,
+    CONSTRAINT CK_WeightChecks_ExpectedWeight CHECK (ExpectedWeightGrams >= 0),
+    CONSTRAINT CK_WeightChecks_ActualWeight CHECK (ActualWeightGrams >= 0),
+    CONSTRAINT CK_WeightChecks_AllowedTolerance CHECK (AllowedToleranceGrams >= 0)
+);
+GO
+
+-- Корисні індекси для пошуку за штрих-кодом замовлення та датою перевірки
+CREATE INDEX IX_Orders_Status ON dbo.Orders (Status);
+CREATE INDEX IX_WeightChecks_OrderId ON dbo.WeightChecks (OrderId);
+CREATE INDEX IX_WeightChecks_CheckedAtUtc ON dbo.WeightChecks (CheckedAtUtc);
+GO
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ДОДАТОК Б. МОДЕЛІ ТА КОНТЕКСТ БАЗИ ДАНИХ 
+using Microsoft.EntityFrameworkCore;
+
+namespace SmartPackCheck.Server
+{
+    public class User
+    {
+        public int Id { get; set; }
+        public string Username { get; set; } = string.Empty;
+        public string PasswordHash { get; set; } = string.Empty;
+        public string FullName { get; set; } = string.Empty;
+        public string Role { get; set; } = "Operator";
+        public string Language { get; set; } = "uk";
+        public string UnitSystem { get; set; } = "metric";
+        public string TimeZone { get; set; } = "Europe/Kyiv";
+        public bool IsActive { get; set; } = true;
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    }
+
+    public class Product
+    {
+        public int Id { get; set; }
+        public string Barcode { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public double ReferenceWeightGrams { get; set; }
+        public double ToleranceGrams { get; set; } = 2.0;
+    }
+
+    public class Order
+    {
+        public int Id { get; set; }
+        public string OrderCode { get; set; } = string.Empty;
+        public double TareWeightGrams { get; set; } = 50.0;
+        public string Status { get; set; } = "Pending";
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+        public List<OrderItem> Items { get; set; } = new();
+        public List<WeightCheck> WeightChecks { get; set; } = new();
+    }
+
+    public class OrderItem
+    {
+        public int Id { get; set; }
+        public int OrderId { get; set; }
+        public Order? Order { get; set; }
+
+        public int ProductId { get; set; }
+        public Product? Product { get; set; }
+
+        public int Quantity { get; set; }
+    }
+
+    public class WeightCheck
+    {
+        public int Id { get; set; }
+        public int OrderId { get; set; }
+        public Order? Order { get; set; }
+
+        public int OperatorId { get; set; }
+        public User? Operator { get; set; }
+
+        public string StationCode { get; set; } = "STATION-01";
+        public double ExpectedWeightGrams { get; set; }
+        public double ActualWeightGrams { get; set; }
+        public double AllowedToleranceGrams { get; set; }
+        public bool IsSuccess { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public DateTime CheckedAtUtc { get; set; } = DateTime.UtcNow;
+    }
+
+    public class AppDbContext : DbContext
+    {
+        public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+        {
+        }
+
+        public DbSet<User> Users => Set<User>();
+        public DbSet<Product> Products => Set<Product>();
+        public DbSet<Order> Orders => Set<Order>();
+        public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+        public DbSet<WeightCheck> WeightChecks => Set<WeightCheck>();
+    }
+}
+
+
+
+
+
+
+ДОДАТОК В. КОНТРОЛЕР ПЕРЕВІРКИ МАСИ ТА РЕПОЗИТОРІЙ 
+В.1 Контролер (ChecksController.cs) 
+using Microsoft.AspNetCore.Mvc;
+
+namespace SmartPackCheck.Server
+{
+    [ApiController]
+    [Route("api/v1/checks")]
+    public class ChecksController : ControllerBase
+    {
+        private readonly IWeightCheckRepository _repository;
+
+        public ChecksController(IWeightCheckRepository repository)
+        {
+            _repository = repository;
+        }
+
+        public record VerifyWeightRequest(
+            string OrderCode,
+            string StationCode,
+            int OperatorId,
+            double ActualWeightGrams
+        );
+
+        [HttpGet]
+        public async Task<ActionResult<IEnumerable<WeightCheck>>> GetChecks([FromQuery] string? orderCode = null)
+        {
+            var results = await _repository.GetChecksAsync(orderCode);
+            return Ok(results);
+        }
+
+        [HttpPost("verify")]
+        public async Task<ActionResult<WeightCheck>> VerifyOrderWeight([FromBody] VerifyWeightRequest request)
+        {
+            if (request.ActualWeightGrams < 0)
+            {
+                return BadRequest("Фактична маса не може бути від'ємною.");
+            }
+
+            var order = await _repository.GetOrderWithItemsAsync(request.OrderCode);
+            if (order == null)
+            {
+                return NotFound($"Замовлення з кодом '{request.OrderCode}' не знайдено.");
+            }
+
+            var operatorActive = await _repository.IsOperatorActiveAsync(request.OperatorId);
+            if (!operatorActive)
+            {
+                return BadRequest("Вказаний оператор не знайдений або неактивний.");
+            }
+
+            double expectedWeight = order.TareWeightGrams;
+            double allowedTolerance = 2.0;
+
+            foreach (var item in order.Items)
+            {
+                if (item.Product != null)
+                {
+                    expectedWeight += item.Product.ReferenceWeightGrams * item.Quantity;
+                    allowedTolerance += item.Product.ToleranceGrams * item.Quantity;
+                }
+            }
+
+            double difference = Math.Abs(request.ActualWeightGrams - expectedWeight);
+            bool isSuccess = difference <= allowedTolerance;
+
+            order.Status = isSuccess ? "Verified" : "Failed";
+
+            var weightCheck = new WeightCheck
+            {
+                OrderId = order.Id,
+                OperatorId = request.OperatorId,
+                StationCode = string.IsNullOrWhiteSpace(request.StationCode) ? "STATION-01" : request.StationCode,
+                ExpectedWeightGrams = Math.Round(expectedWeight, 2),
+                ActualWeightGrams = Math.Round(request.ActualWeightGrams, 2),
+                AllowedToleranceGrams = Math.Round(allowedTolerance, 2),
+                IsSuccess = isSuccess,
+                Message = isSuccess
+                    ? "Комплект відповідає замовленню за масою."
+                    : $"Невідповідність маси: різниця становить {Math.Round(difference, 2)} г (допустимо {Math.Round(allowedTolerance, 2)} г).",
+                CheckedAtUtc = DateTime.UtcNow
+            };
+
+            var saved = await _repository.SaveWeightCheckAsync(order, weightCheck);
+            return Ok(saved);
+        }
+    }
+}
+
+В.2 Репозиторій (WeightCheckRepository.cs) 
+using Microsoft.EntityFrameworkCore;
+
+namespace SmartPackCheck.Server
+{
+    public interface IWeightCheckRepository
+    {
+        Task<Order?> GetOrderWithItemsAsync(string orderCode);
+        Task<bool> IsOperatorActiveAsync(int operatorId);
+        Task<WeightCheck> SaveWeightCheckAsync(Order order, WeightCheck weightCheck);
+        Task<List<WeightCheck>> GetChecksAsync(string? orderCode = null);
+    }
+
+    public class WeightCheckRepository : IWeightCheckRepository
+    {
+        private readonly AppDbContext _context;
+
+        public WeightCheckRepository(AppDbContext context)
+        {
+            _context = context;
+        }
+
+        public async Task<Order?> GetOrderWithItemsAsync(string orderCode)
+        {
+            return await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(i => i.Product)
+                .FirstOrDefaultAsync(o => o.OrderCode == orderCode);
+        }
+
+        public async Task<bool> IsOperatorActiveAsync(int operatorId)
+        {
+            return await _context.Users
+                .AnyAsync(u => u.Id == operatorId && u.IsActive);
+        }
+
+        public async Task<WeightCheck> SaveWeightCheckAsync(Order order, WeightCheck weightCheck)
+        {
+            _context.WeightChecks.Add(weightCheck);
+            await _context.SaveChangesAsync();
+            return weightCheck;
+        }
+
+        public async Task<List<WeightCheck>> GetChecksAsync(string? orderCode = null)
+        {
+            var query = _context.WeightChecks
+                .Include(wc => wc.Order)
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(orderCode))
+            {
+                query = query.Where(wc => wc.Order != null && wc.Order.OrderCode == orderCode);
+            }
+
+            return await query
+                .OrderByDescending(wc => wc.CheckedAtUtc)
+                .ToListAsync();
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ДОДАТОК Г. КОНФІГУРАЦІЯ ЗАПУСКУ ТА БАЗИ ДАНИХ 
+Г.1 Конфігурація сервера (Program.cs та appsettings.json) 
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+using SmartPackCheck.Server;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
+    });
+
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+builder.Services.AddScoped<IWeightCheckRepository, WeightCheckRepository>();
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseHttpsRedirection();
+app.UseAuthorization();
+app.MapControllers();
+
+app.Run();
+
+-----------------------------
+
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=DESKTOP-CI2GR6R\\SQLEXPRESS;Database=SmartPackCheckDB;Trusted_Connection=True;TrustServerCertificate=True;"
+  },
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  },
+  "AllowedHosts": "*"
+}
