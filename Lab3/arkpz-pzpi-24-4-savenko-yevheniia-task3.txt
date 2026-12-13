@@ -1,0 +1,410 @@
+Міністерство освіти і науки України 
+Харківський національний університет радіоелектроніки  
+Кафедра програмної інженерії 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+Лабораторна робота №3
+з дисципліни: “Аналіз та рефакторинг коду” 
+
+
+ 
+ 
+ 
+ 
+Виконала: ст. гр. ПЗПІ-24-4
+Савенко Євгенія
+Перевірив: асистент кафедри ПІ 
+Дашенков Дмитро Сергійович
+
+
+
+
+
+
+
+
+
+
+Харків 2026
+ЛАБОРАТОРНА РОБОТА №3
+РОЗРОБКА БІЗНЕС-ЛОГІКИ ТА ФУНКЦІЙ АДМІНІСТРУВАННЯ СЕРВЕРНОЇ ЧАСТИНИ ПРОГРАМНОЇ СИСТЕМИ 
+1 Мета роботи
+Метою лабораторної роботи є розроблення бізнес-логіки: математичних методів обробки даних, підтримки інтернаціоналізації та локалізації, і функцій адміністрування серверної частини програмної системи SmartPackCheck на платформі ASP.NET Core Web API мовою C# із використанням бази даних SmartPackCheckDB у середовищі Microsoft SQL Server 2022 
+2 Хід роботи
+2.1 Опис інженерних рішень 
+Для реалізації цієї роботи серверну частину програмної системи SmartPackCheck було розширено виділеним сервісним шаром та модулем адміністрування. Такий підхід дозволяє відокремити математичну обробку даних, правила верифікації замовлень та адміністративні функції від контролерів HTTP і шару доступу до даних.
+У межах проєктування прийнято такі основні інженерні рішення:
+Відокремлення сервісу бізнес-логіки (PackagingBusinessService)
+Розрахунки очікуваної маси комплекту, допуску похибки, перевірка відповідності фактичної маси та формування аналітичних метрик зібрано в окремому сервісному класі, що спрощує перевірку обчислень, тестування й подальший рефакторинг коду.
+Інтернаціоналізація та локалізація на рівні обробки даних
+Базові показники маси зберігаються у грамах, а час у форматі UTC. Під час формування відповіді сервіс виконує перерахунок одиниць маси між метричною (г/кг) та імперською (унції/фунти) системами, локалізує повідомлення українською (uk) або англійською (en) мовами та переводить часові мітки у локальний часовий пояс користувача.
+Модуль адміністрування серверної частини
+Об’єднує операції перегляду системної статистики, керування обліковими записами користувачів (роль, активність, мова, одиниці вимірювання), створення резервної копії бази даних SmartPackCheckDB у MS SQL Server 2022 та експорт/імпорт даних у форматі JSON.
+Валідація та обробка виняткових ситуацій
+Вхідні дані перевіряються перед виконанням розрахунків і змін у базі даних, а можливі помилки під час звернення до сховища чи файлової системи обробляються з використанням конструкцій try-catch і поверненням зрозумілих повідомлень.
+2.2 Бізнес логіка серверної частини програмної системи
+Бізнес-логіка серверної частини зосереджена у сервісі PackagingBusinessService і реалізує математичну обробку даних контрольного зважування, аналітику ефективності пакування та конвертацію одиниць вимірювання відповідно до налаштувань користувача: 
+1. Розрахунок очікуваної маси замовлення та допуску похибки
+Очікувана маса комплекту: 
+W_очік = W_тари + Σ (w_i · q_i), 
+де Wтари - маса пакувальної коробки, wi - еталонна маса i-го товару, qi - його кількість у замовленні.
+Сумарне допустиме відхилення:
+ΔW = δ_ваг + Σ (δ_i · q_i) , 
+де ваг - похибка тензодатчика, i - допустиме відхилення маси i-го товару.
+Умова проходження перевірки:
+ |W_факт - W_очік| ≤ ΔW 
+
+2. Аналітика роботи станцій пакування 
+Обчислення загальної кількості перевірок, частки успішних комплектацій у відсотках 
+K_успіх = (N_успіх / N_заг) * 100%  
+та середнього абсолютного відхилення маси 
+Δ_сер = (1 / N) * Σ |W_факт,k - W_очік,k| 
+3. Інтернаціоналізація та локалізація 
+Базові значення зберігаються у грамах і UTC, а при формуванні відповіді конвертуються в унції (1г0.03527396 oz) за потреби, локалізуються українською або англійською мовами та переводяться у локальний.
+Приклад реалізації сервісу бізнес-логіки (Services/PackagingBusinessService.cs) наведено в Додатку А.
+2.3 Адміністрування серверної частини програмної системи
+Функції адміністрування серверної частини програмної системи SmartPackCheck реалізовано у вигляді окремого сервісу (AdminService) та контролера AdminController (/api/v1/admin). Доступ до цих операцій передбачено для ролі Admin, а перегляд зведеної статистики та стану замовлень - також для Manager.
+Основні адміністративні можливості системи:
+Перегляд системної статистики
+Отримання зведених показників по базі даних SmartPackCheckDB: кількість користувачів, товарів, замовлень, загальна кількість перевірок та відсоток успішних.
+Керування обліковими записами користувачів 
+Зміна ролі (Admin, Manager, Operator), активація/деактивація користувача (IsActive), а також оновлення параметрів локалізації (Language, UnitSystem, TimeZone).
+
+Резервне копіювання бази даних
+Формування файлу резервної копії .bak бази SmartPackCheckDB у MS SQL Server 2022 за допомогою T-SQL команди BACKUP DATABASE із перевіркою шляху та обробкою виняткових ситуацій.
+Приклад реалізації сервісу адміністрування (Services/AdminService.cs) наведено в Додатку Б.
+2.4 UML діаграма діяльності для серверної частини
+UML-діаграма діяльності описує послідовність кроків, умови розгалуження та завершення процесу обробки запиту перевірки замовлення на сервері SmartPackCheck.
+Рисунок 2.1 - UML-діаграма діяльності серверної частини SmartPackCheck 
+Процес включає такі основні етапи:
+Отримання вхідного запиту на перевірку замовлення (orderCode, stationCode, operatorId, фактична маса).
+Перевірка існування замовлення та активності оператора в базі даних SmartPackCheckDB.
+Обчислення очікуваної маси комплекту (з урахуванням маси тари, еталонної ваги товарів та їх кількості) і допустимої похибки, а також переведення одиниць вимірювання за налаштуваннями користувача.
+Перевірка умови відповідності маси та формування локалізованого повідомлення (uk або en).
+Оновлення статусу замовлення (Verified або Failed), збереження запису у таблиці WeightChecks і повернення відповіді клієнту.
+2.5 UML діаграма взаємодії для серверної частини
+UML-діаграма взаємодії відображає часову послідовність обміну запитами та відповідями між учасниками серверної частини програмної системи SmartPackCheck під час виконання операції перевірки комплектності замовлення.
+На діаграмі показано такі основні етапи взаємодії:
+Клієнт (або автоматизована станція перевірки) надсилає HTTP-запит POST /api/v1/checks/verify із кодом замовлення, кодом станції, ідентифікатором оператора та виміряною масою.
+Контролер перевіряє базову коректність запиту та передає виконання сервісу PackagingBusinessService.
+Сервіс запитує дані про замовлення, його склад і налаштування користувача через AppDbContext у базі даних SmartPackCheckDB.
+Після отримання даних сервіс обчислює очікувану масу та допуск похибки, перевіряє умову відповідності маси, локалізує повідомлення та оновлює статус замовлення і запис у журналі WeightChecks через AppDbContext.
+Сформований результат повертається через контролер клієнту у форматі JSON.
+Рисунок 2.2 - UML-діаграма взаємодії серверної частини SmartPackCheck 
+3 Висновки
+У ході виконання лабораторної роботи розроблено бізнес-логіку та функції адміністрування серверної частини програмної системи SmartPackCheck мовою програмування C# на платформі ASP.NET Core Web API із використанням бази даних SmartPackCheckDB у середовищі Microsoft SQL Server 2022. Реалізовано математичні алгоритми розрахунку очікуваної маси та допуску похибки, перевірку комплектності замовлень, формування аналітичних показників, підтримку інтернаціоналізації та локалізації, а також адміністративні функції керування користувачами, перегляду системної статистики та резервного копіювання бази даних. Побудовано UML-діаграми діяльності та взаємодії для серверної частини системи та перевірено коректність її роботи. 
+
+
+
+ДОДАТОК А. Реалізації сервісу бізнес-логіки (Services/PackagingBusinessService.cs) 
+using Microsoft.EntityFrameworkCore;
+using SmartPackCheck.Server.Data;
+using SmartPackCheck.Server.Models;
+
+namespace SmartPackCheck.Server.Services
+{
+    public class PackagingBusinessService
+    {
+        private readonly AppDbContext _context;
+        private const double BaseScaleToleranceGrams = 2.0;
+        private const double GramsToOuncesFactor = 0.03527396195;
+
+        public PackagingBusinessService(AppDbContext context)
+        {
+            _context = context;
+        }
+
+        public record VerificationAnalysisResult(
+            int OrderId,
+            string OrderCode,
+            double ExpectedWeight,
+            double ActualWeight,
+            double AllowedTolerance,
+            double Difference,
+            string UnitLabel,
+            bool IsSuccess,
+            string LocalizedMessage,
+            DateTime LocalCheckedTime
+        );
+
+        public record StationAnalyticsDto(
+            int TotalChecks,
+            int SuccessfulChecks,
+            int FailedChecks,
+            double SuccessRatePercent,
+            double AverageDeviationGrams
+        );
+
+        public async Task<VerificationAnalysisResult> EvaluateAndSaveCheckAsync(
+            string orderCode,
+            string stationCode,
+            int operatorId,
+            double actualWeightInput)
+        {
+            var order = await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(i => i.Product)
+                .FirstOrDefaultAsync(o => o.OrderCode == orderCode)
+                ?? throw new KeyNotFoundException($"Order '{orderCode}' not found.");
+
+            var user = await _context.Users
+                .FirstOrDefaultAsync(u => u.Id == operatorId && u.IsActive)
+                ?? throw new ArgumentException("Operator not found or inactive.");
+
+            // Якщо користувач працює в імперській системі (унції), переводимо вхідну вагу у грами
+            double actualWeightGrams = user.UnitSystem == "imperial"
+                ? actualWeightInput / GramsToOuncesFactor
+                : actualWeightInput;
+
+            // 1. Математичний розрахунок очікуваної ваги та допуску
+            double expectedWeightGrams = order.TareWeightGrams;
+            double allowedToleranceGrams = BaseScaleToleranceGrams;
+
+            foreach (var item in order.Items)
+            {
+                if (item.Product != null)
+                {
+                    expectedWeightGrams += item.Product.ReferenceWeightGrams * item.Quantity;
+                    allowedToleranceGrams += item.Product.ToleranceGrams * item.Quantity;
+                }
+            }
+
+            double differenceGrams = Math.Abs(actualWeightGrams - expectedWeightGrams);
+            bool isSuccess = differenceGrams <= allowedToleranceGrams;
+
+            // 2. Локалізація повідомлення та конвертація одиниць вимірювання
+            bool isImperial = user.UnitSystem == "imperial";
+            string unitLabel = isImperial ? "oz" : "g";
+
+            double displayExpected = ConvertWeight(expectedWeightGrams, isImperial);
+            double displayActual = ConvertWeight(actualWeightGrams, isImperial);
+            double displayTolerance = ConvertWeight(allowedToleranceGrams, isImperial);
+            double displayDiff = ConvertWeight(differenceGrams, isImperial);
+
+            string message = BuildLocalizedMessage(user.Language, isSuccess, displayDiff, displayTolerance, unitLabel);
+
+            // 3. Збереження результату перевірки та оновлення статусу замовлення
+            order.Status = isSuccess ? "Verified" : "Failed";
+
+            var checkRecord = new WeightCheck
+            {
+                OrderId = order.Id,
+                OperatorId = user.Id,
+                StationCode = string.IsNullOrWhiteSpace(stationCode) ? "STATION-01" : stationCode,
+                ExpectedWeightGrams = Math.Round(expectedWeightGrams, 2),
+                ActualWeightGrams = Math.Round(actualWeightGrams, 2),
+                AllowedToleranceGrams = Math.Round(allowedToleranceGrams, 2),
+                IsSuccess = isSuccess,
+                Message = message,
+                CheckedAtUtc = DateTime.UtcNow
+            };
+
+            _context.WeightChecks.Add(checkRecord);
+            await _context.SaveChangesAsync();
+
+            DateTime localTime = ConvertUtcToUserTimeZone(checkRecord.CheckedAtUtc, user.TimeZone);
+
+            return new VerificationAnalysisResult(
+                order.Id,
+                order.OrderCode,
+                displayExpected,
+                displayActual,
+                displayTolerance,
+                displayDiff,
+                unitLabel,
+                isSuccess,
+                message,
+                localTime
+            );
+        }
+
+        public async Task<StationAnalyticsDto> CalculateStationAnalyticsAsync(string? stationCode = null)
+        {
+            var query = _context.WeightChecks.AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(stationCode))
+            {
+                query = query.Where(c => c.StationCode == stationCode);
+            }
+
+            var checks = await query.ToListAsync();
+            int total = checks.Count;
+
+            if (total == 0)
+            {
+                return new StationAnalyticsDto(0, 0, 0, 0, 0);
+            }
+
+            int successCount = checks.Count(c => c.IsSuccess);
+            int failedCount = total - successCount;
+            double successRate = Math.Round((double)successCount / total * 100.0, 2);
+            double avgDeviation = Math.Round(
+                checks.Average(c => Math.Abs(c.ActualWeightGrams - c.ExpectedWeightGrams)), 2);
+
+            return new StationAnalyticsDto(total, successCount, failedCount, successRate, avgDeviation);
+        }
+
+        private static double ConvertWeight(double grams, bool toImperial)
+        {
+            double value = toImperial ? grams * GramsToOuncesFactor : grams;
+            return Math.Round(value, 2);
+        }
+
+        private static string BuildLocalizedMessage(
+            string language, bool isSuccess, double diff, double tolerance, string unit)
+        {
+            if (language == "en")
+            {
+                return isSuccess
+                    ? "Package weight matches order specification."
+                    : $"Weight mismatch: difference {diff} {unit} (allowed {tolerance} {unit}).";
+            }
+
+            return isSuccess
+                ? "Комплект відповідає замовленню за масою."
+                : $"Невідповідність маси: різниця {diff} {unit} (допустимо {tolerance} {unit}).";
+        }
+
+        private static DateTime ConvertUtcToUserTimeZone(DateTime utcTime, string timeZoneId)
+        {
+            try
+            {
+                var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+                return TimeZoneInfo.ConvertTimeFromUtc(utcTime, tz);
+            }
+            catch
+            {
+                return utcTime;
+            }
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+ДОДАТОК Б. Реалізація сервісу адміністрування (Services/AdminService.cs) 
+using Microsoft.EntityFrameworkCore;
+using SmartPackCheck.Server.Data;
+using SmartPackCheck.Server.Models;
+
+namespace SmartPackCheck.Server.Services
+{
+    public class AdminService
+    {
+        private readonly AppDbContext _context;
+
+        public AdminService(AppDbContext context)
+        {
+            _context = context;
+        }
+
+        public record SystemStatsDto(
+            int UsersCount,
+            int ActiveUsersCount,
+            int ProductsCount,
+            int OrdersCount,
+            int WeightChecksCount,
+            double SuccessRatePercent
+        );
+
+        public record UpdateUserAdminRequest(
+            string Role,
+            bool IsActive,
+            string Language,
+            string UnitSystem,
+            string TimeZone
+        );
+
+        public async Task<SystemStatsDto> GetSystemStatsAsync()
+        {
+            int usersCount = await _context.Users.CountAsync();
+            int activeUsersCount = await _context.Users.CountAsync(u => u.IsActive);
+            int productsCount = await _context.Products.CountAsync();
+            int ordersCount = await _context.Orders.CountAsync();
+            int checksCount = await _context.WeightChecks.CountAsync();
+
+            double successRate = 0;
+            if (checksCount > 0)
+            {
+                int successCount = await _context.WeightChecks.CountAsync(c => c.IsSuccess);
+                successRate = Math.Round((double)successCount / checksCount * 100.0, 2);
+            }
+
+            return new SystemStatsDto(
+                usersCount,
+                activeUsersCount,
+                productsCount,
+                ordersCount,
+                checksCount,
+                successRate
+            );
+        }
+
+        public async Task<User> UpdateUserSettingsAsync(int userId, UpdateUserAdminRequest request)
+        {
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId)
+                ?? throw new KeyNotFoundException($"User with ID {userId} not found.");
+
+            var allowedRoles = new[] { "Admin", "Manager", "Operator" };
+            var allowedLanguages = new[] { "uk", "en" };
+            var allowedUnits = new[] { "metric", "imperial" };
+
+            if (!allowedRoles.Contains(request.Role))
+                throw new ArgumentException("Invalid user role.");
+
+            if (!allowedLanguages.Contains(request.Language))
+                throw new ArgumentException("Unsupported language code.");
+
+            if (!allowedUnits.Contains(request.UnitSystem))
+                throw new ArgumentException("Unsupported unit system.");
+
+            user.Role = request.Role;
+            user.IsActive = request.IsActive;
+            user.Language = request.Language;
+            user.UnitSystem = request.UnitSystem;
+            user.TimeZone = string.IsNullOrWhiteSpace(request.TimeZone) ? "Europe/Kyiv" : request.TimeZone;
+
+            await _context.SaveChangesAsync();
+            return user;
+        }
+
+        public async Task<string> BackupDatabaseAsync(string backupFolderPath = @"C:\Backups")
+        {
+            try
+            {
+                Directory.CreateDirectory(backupFolderPath);
+                string fileName = $"SmartPackCheckDB_{DateTime.UtcNow:yyyyMMdd_HHmmss}.bak";
+                string fullPath = Path.Combine(backupFolderPath, fileName);
+
+                // Назва БД береться з поточного підключення або фіксується як SmartPackCheckDB
+                string sql = $"BACKUP DATABASE [SmartPackCheckDB] TO DISK = N'{fullPath.Replace("'", "''")}' WITH INIT, FORMAT, NAME = N'SmartPackCheckDB-Full Backup';";
+
+                await _context.Database.ExecuteSqlRawAsync(sql);
+                return fullPath;
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"Database backup failed: {ex.Message}", ex);
+            }
+        }
+    }
+}
