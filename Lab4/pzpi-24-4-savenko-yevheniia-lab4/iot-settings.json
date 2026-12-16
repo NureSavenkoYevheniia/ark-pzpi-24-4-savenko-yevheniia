@@ -1,0 +1,11 @@
+{
+  "StationCode": "STATION-01",
+  "OperatorId": 3,
+  "ServerBaseUrl": "https://localhost:7121",
+  "UnitSystem": "metric",
+  "Language": "uk",
+  "CalibrationFactor": 1,
+  "StabilityThresholdGrams": 0.5,
+  "SampleCount": 5,
+  "PollingIntervalMs": 500
+}
